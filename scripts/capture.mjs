@@ -1,9 +1,8 @@
-import { chromePort } from "./chrome-port.mjs";
+import { chromePort, navigationURL } from "./chrome-port.mjs";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 
 if (typeof WebSocket === "undefined" && !process.execArgv.includes("--experimental-websocket")) {
   const child = spawn(process.execPath, ["--experimental-websocket", ...process.argv.slice(1)], { stdio: "inherit" });
@@ -115,7 +114,7 @@ async function main() {
     console.error(`capture: ${problem}`);
     process.exit(1);
   }
-  const url = /^https?:|^file:/.test(options.target) ? options.target : pathToFileURL(resolve(options.target)).href;
+  const url = navigationURL(options.target);
   const out = resolve(options.out ?? "capture.png");
   const binary = chromePath();
   if (!binary) {

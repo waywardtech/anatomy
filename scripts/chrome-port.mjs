@@ -1,4 +1,15 @@
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+
+// Missing local files can terminate Chrome on Windows before it reports
+// a navigation error. Validate before creating the temporary profile.
+export function navigationURL(target) {
+  const url = /^https?:|^file:/.test(target) ? target : pathToFileURL(target).href;
+  if (url.startsWith("file:") && !existsSync(new URL(url))) {
+    throw new Error("Navigation failed: net::ERR_FILE_NOT_FOUND");
+  }
+  return url;
+}
 
 export async function chromePort(chrome, profile) {
   try {
