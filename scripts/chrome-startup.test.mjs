@@ -16,12 +16,36 @@ for (const name of ["capture", "drive", "turn-check"]) {
     try {
       const binary = join(directory, "chrome");
       const receipt = join(directory, "profile.txt");
-      await writeFile(binary, '#!/bin/sh\nfor arg in "$@"; do\n  case "$arg" in --user-data-dir=*) printf "%s" "${arg#--user-data-dir=}" > "$ANATOMY_PROFILE_RECEIPT";; esac\ndone\nexit 7\n');
-      await chmod(binary, 0o755);
+      await writeFile(join(directory, "figure.html"), "<!doctype html>");
+      const preload = [];
+      if (process.platform === "win32") {
+        // Windows cannot execute the POSIX stub. Substitute a real Node child
+        // only for the fixture binary, keeping the actual profile argument.
+        const shim = join(directory, "spawn.cjs");
+        await writeFile(binary, `
+          const prefix = "--user-data-dir=";
+          const flag = process.argv.find(arg => arg.startsWith(prefix));
+          require("node:fs").writeFileSync(process.env.ANATOMY_PROFILE_RECEIPT, flag.slice(prefix.length));
+          process.exit(7);
+        `);
+        await writeFile(shim, `
+          const child = require("node:child_process");
+          const spawn = child.spawn;
+          child.spawn = (file, args, options) => {
+            if (file !== process.env.CHROME_PATH) return spawn(file, args, options);
+            return spawn(process.execPath, [file, ...args], options);
+          };
+          require("node:module").syncBuiltinESMExports();
+        `);
+        preload.push("--require", shim);
+      } else {
+        await writeFile(binary, '#!/bin/sh\nfor arg in "$@"; do\n  case "$arg" in --user-data-dir=*) printf "%s" "${arg#--user-data-dir=}" > "$ANATOMY_PROFILE_RECEIPT";; esac\ndone\nexit 7\n');
+        await chmod(binary, 0o755);
+      }
       const started = performance.now();
       let result;
       try {
-        await execute(process.execPath, [fileURLToPath(new URL(`${name}.mjs`, import.meta.url)), join(directory, "figure.html"), ...(name === "drive" ? ["[]"] : name === "turn-check" ? ["--lines"] : [])], { timeout: 30000, env: { ...process.env, CHROME_PATH: binary, ANATOMY_PROFILE_RECEIPT: receipt } });
+        await execute(process.execPath, [...preload, fileURLToPath(new URL(`${name}.mjs`, import.meta.url)), join(directory, "figure.html"), ...(name === "drive" ? ["[]"] : name === "turn-check" ? ["--lines"] : [])], { timeout: 30000, env: { ...process.env, CHROME_PATH: binary, ANATOMY_PROFILE_RECEIPT: receipt } });
       } catch (error) {
         result = error;
       }
